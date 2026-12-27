@@ -1,0 +1,51 @@
+# Buckler
+
+**Ask before you sign.** Buckler is an AI agent for QMS Testnet. Ask it in plain English who controls a contract, what a transaction did, or to prepare a swap. It reads the chain, explains the risk and leaves the signature to your wallet.
+
+A buckler is a small round shield.
+
+## What works
+
+- An AI agent that chooses its own steps: checks contracts, reads balances, gets quotes, looks up transactions and prepares one action
+- Direct commands that skip the model: `swap 1 QMS to USDC`, `send 1 QMS to 0x…`, or just a contract address
+- Swaps through QWAP, with 1% slippage protection and token approvals for the exact amount only
+- Control checks: owner, upgrade admin, multisig threshold, mint, pause and role functions, verified source
+- Quantum exposure: shows whether a controlling wallet's public key is already visible on QMS
+- Faucet helper: copies your address, opens the official QMS faucet and tells you when the test QMS arrives
+- A dry run before every signature
+- Tracks each transaction to QMS finality, not just block inclusion
+
+If the network cannot be read, the result is "Check incomplete", never "No risk found".
+
+## How the agent is kept safe
+
+- The model never builds a transaction. It proposes an action, and fixed code checks it on the server and again in the browser, then rebuilds it from live chain data.
+- Fixed rules set the risk level. The model can only explain it.
+- A transfer is refused unless the person typed the recipient address in the chat.
+- Contract names and transaction data are treated as untrusted.
+- Every transaction still needs a dry run and a signature in the person's own wallet.
+- Requests are limited per visitor, and model spending has a daily and a monthly cap.
+
+## Limits
+
+- The model can be wrong. This is not an audit.
+- It recognises common control patterns. Custom admin logic can be missed.
+- "Not visible" covers QMS only. The same key may be exposed on another chain.
+- The QWAP and token addresses in `src/core.js` were checked on 2026-12-27. Re-check them after a testnet reset.
+
+## Run
+
+```
+npm install
+npm test
+npm run build
+```
+
+The site is one file, `dist/index.html`. The agent is a Netlify Function in `netlify/functions/agent.mjs` and uses Netlify AI Gateway, so it needs no API key there. `AGENT_MONTHLY_USD` changes the spending cap (default 0.5).
+
+## Next
+
+1. Alerts when a contract's controller changes
+2. Check summaries recorded on QMS
+
+QMS Testnet: chain ID 19480. Buckler is independent and not an official QMS product.
