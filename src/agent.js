@@ -121,6 +121,19 @@ export async function runTool(name, input, ctx) {
 }
 
 const shortA = (a) => String(a).slice(0, 6) + "…" + String(a).slice(-4);
+// Models sometimes mistype shortened addresses. Rewrite each one from the real addresses seen in this
+// request, and hide the ending when it matches none of them, so a wrong address is never shown.
+export function fixAddresses(text, sources) {
+  const real = [...new Set(sources.join(" ").match(/0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g)?.map((a) => getAddress(a.toLowerCase())) || [])];
+  const byStart = (s) => real.filter((a) => a.toLowerCase().startsWith(s.toLowerCase()));
+  return text.replace(/(0x[0-9a-fA-F]{2,10})(?:…|\.{2,3})([0-9a-fA-F]{2,10})/g, (_, start, end) => {
+    const hits = byStart(start), exact = hits.filter((a) => a.toLowerCase().endsWith(end.toLowerCase()));
+    return exact.length ? shortA(exact[0]) : hits.length === 1 ? shortA(hits[0]) : start + "… (see the card)";
+  }).replace(/0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g, (a) => {
+    if (real.some((x) => x.toLowerCase() === a.toLowerCase())) return a;
+    const hits = byStart(a.slice(0, 6)); return hits.length === 1 ? hits[0] : a.slice(0, 6) + "… (see the card)";
+  });
+}
 export function stepLabel(name, i) {
   if (name === "check_contract") return null; // reports its own steps
   if (name === "get_balances") return "Read balances";
@@ -147,7 +160,7 @@ export async function runAgent({ client, rpc, fetchFn, request, onStep = () => {
   const userTexts = messages.filter((m) => m.role === "user").map((m) => m.content);
   const out = { action: null, checked: new Set() };
   const context = `Current state: ${account ? "connected wallet " + account : "no wallet connected"}.` + (card ? ` Card on screen: ${card.type}, ${card.detail}, risk ${card.risk}.` : "");
-  const convo = [...messages];
+  const convo = [...messages], seen = [SYSTEM, account || "", ...messages.map((m) => m.content)];
   let text = "";
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const last = turn === MAX_TURNS - 1;
@@ -168,9 +181,10 @@ export async function runAgent({ client, rpc, fetchFn, request, onStep = () => {
       } catch (e) { is_error = true; content = e.reverted === undefined ? String(e.message).slice(0, 200) : "The QMS network could not be read. Say so and do not guess."; }
       return { type: "tool_result", tool_use_id: c.id, content, ...(is_error ? { is_error } : {}) };
     }));
+    seen.push(...results.map((x) => x.content));
     for (const c of calls.slice(5)) results.push({ type: "tool_result", tool_use_id: c.id, content: "Too many calls at once.", is_error: true });
     convo.push({ role: "user", content: results });
   }
   const action = out.action || (out.checked.size === 1 ? { type: "check", address: [...out.checked][0] } : null);
-  return { text: text || "I could not finish that. Please try asking in another way.", action };
+  return { text: fixAddresses(text, seen) || "I could not finish that. Please try asking in another way.", action };
 }
