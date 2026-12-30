@@ -10,17 +10,23 @@ export function answer(method, params, opt = {}) {
   const st = opt.state || {};
   if (method === "eth_chainId") return ok("0x4c18");
   if (method === "eth_getCode") { const a = lc(params[0]);
-    if ([lc(TOKENS.USDC.address), lc(TOKENS.USDT.address)].includes(a)) return ok("0x608040" + "40c10f19");
+    if (opt.fake?.[a]) return ok("0x6080"); if ([lc(TOKENS.USDC.address), lc(TOKENS.USDT.address)].includes(a)) return ok("0x608040" + "40c10f19" + "d505accf");
     return ok([QWAP.router, QWAP.factory, QWAP.wqms].map(lc).includes(a) ? "0x6080" : "0x"); }
   if (method === "eth_getTransactionCount") return ok(lc(params[0]) === OWNER ? "0x21" : "0x0");
   if (method === "eth_getStorageAt") return ok("0x" + w(0));
   if (method === "eth_getBalance") return ok("0x" + (globalThis.__bal ?? 5n * 10n ** 18n).toString(16));
   if (method === "eth_estimateGas") return ok("0x249f0");
   if (method === "eth_maxPriorityFeePerGas") return ok("0x66a36a2");
-  if (method === "eth_getBlockByNumber") return ok({ number: "0x394d4", baseFeePerGas: "0x7" });
+  if (method === "eth_getBlockByNumber") return ok({ number: "0x394d4", baseFeePerGas: "0x7", timestamp: "0x6b34c4cc" });
   if (method === "eth_getTransactionReceipt") return ok({ status: "0x1", blockNumber: "0x394d3" });
   if (method === "eth_call") { const to = lc(params[0].to), d = params[0].data, sel = d.slice(0, 10);
     const tok = [lc(TOKENS.USDC.address), lc(TOKENS.USDT.address)].includes(to);
+    const text = (s) => ok("0x" + w(32) + w(s.length) + Buffer.from(s).toString("hex").padEnd(64, "0"));
+    if (sel === "0x06fdde03") return to === lc(TOKENS.USDC.address) ? text("USD Coin") : tok ? text("Tether USD") : opt.fake?.[to] ? text(opt.fake[to][0]) : rev;
+    if (sel === "0x95d89b41") return to === lc(TOKENS.USDC.address) ? text("USDC") : tok ? text("USDT") : opt.fake?.[to] ? text(opt.fake[to][1]) : rev;
+    if (sel === "0x355274ea") return rev;
+    if (sel === "0x3644e515" || sel === "0x7ecebe00") return tok ? ok("0x" + w(0)) : rev;
+    if (sel === "0x40c10f19") return tok && (opt.openMint || lc(params[0].from || "") === OWNER) ? ok("0x") : rev;
     if (sel === "0x8da5cb5b") return tok ? ok("0x" + w(OWNER)) : rev;
     if (sel === "0x094b7415") return to === lc(QWAP.factory) ? ok("0x" + w(OWNER)) : rev;
     if (sel === "0x70a08231") return ok("0x" + w(25000000));
@@ -39,6 +45,10 @@ export function answer(method, params, opt = {}) {
   return { error: { code: -32601, message: "no " + method } };
 }
 export const mockFetch = (opt) => async (url, init) => {
-  if (String(url).includes("/api/v2/")) return { ok: true, status: 200, json: async () => ({ is_verified: true, name: "MintableERC20" }) };
+  if (String(url).includes("/api/v2/")) {
+    if (opt?.explorerDown) return { ok: false, status: 500, json: async () => ({}) };
+    const full = lc(String(url)).includes(lc(QWAP.factory));
+    return { ok: true, status: 200, json: async () => ({ is_verified: true, is_fully_verified: full, is_partially_verified: !full, name: full ? "QwapFactory" : lc(String(url)).includes(lc(QWAP.router)) ? "QwapRouter" : "MintableERC20" }) };
+  }
   const b = JSON.parse(init.body); return { ok: true, status: 200, json: async () => ({ id: b.id, ...answer(b.method, b.params, opt) }) };
 };

@@ -40,7 +40,9 @@ Limits
 - Give no investment advice, price predictions, or claims about airdrops and future tokens. Point to official QMS channels.
 - Stay on QMS, wallets, contracts and on-chain safety. Decline other requests in one sentence.
 
-Style: always answer in English. Plain text only, with no markdown and no emoji. Lead with the answer. Use one to four short sentences, more only when comparing or explaining. Shorten addresses like 0xDd4D…bf11. Do not repeat every line of the card the app shows.`;
+Style: always answer in English. Plain text only, with no markdown and no emoji. Lead with the answer. Shorten addresses like 0xDd4D…bf11.
+- After checking one contract or preparing an action, the app shows a card above your words with every finding. Write at most two short sentences: what it means for this person, and what to do. Do not list the findings again.
+- When comparing or explaining, use up to five short sentences. Verified source code only means people can read it, so never present it as proof of safety.`;
 
 const str = (description, extra = {}) => ({ type: "string", description, ...extra });
 export const TOOLS = [
@@ -73,18 +75,18 @@ export function validateAction(input, userTexts) {
 }
 
 const summarise = (r) => ({
-  address: r.address, name: r.name ? clean(r.name) : undefined, kind: r.kind, risk_level: t.level[r.level],
+  address: r.address, token_name_set_by_creator: r.token ? clean(`${r.token.name} (${r.token.symbol})`, 50) : undefined, listed_test_token: r.token?.listed, contract_name: r.name ? clean(r.name, 40) : undefined, checked_at_block: r.block, kind: r.kind, risk_level: t.level[r.level],
   controllers: r.controllers.map((c) => ({ role: c.role, address: c.address, type: c.type })),
   findings: r.findings.map((f) => ({ severity: f.level, text: t.f[f.id](f) })),
 });
 const units = (v, s) => (v === null || v === undefined ? "unavailable" : formatUnits(v, TOKENS[s].decimals));
 
 export async function runTool(name, input, ctx) {
-  const { rpc, fetchFn, account, userTexts, out } = ctx;
+  const { rpc, fetchFn, account, userTexts, out, onStep = () => {} } = ctx;
   if (name === "check_contract") {
     if (!isAddress(String(input.address), { strict: false })) throw new Error("Not a valid address.");
     const address = getAddress(String(input.address).toLowerCase());
-    const r = await assess(rpc, address, { fetchFn }); out.checked.add(address);
+    const r = await assess(rpc, address, { fetchFn, onProgress: (s) => onStep(`${t.prog[s]} (${shortA(address)})`) }); out.checked.add(address);
     return summarise(r);
   }
   if (name === "get_balances") {
@@ -120,7 +122,7 @@ export async function runTool(name, input, ctx) {
 
 const shortA = (a) => String(a).slice(0, 6) + "…" + String(a).slice(-4);
 export function stepLabel(name, i) {
-  if (name === "check_contract") return "Checked " + shortA(i.address);
+  if (name === "check_contract") return null; // reports its own steps
   if (name === "get_balances") return "Read balances";
   if (name === "quote_swap") return `Got a price for ${clean(i.amount, 20)} ${clean(i.from, 5)}`;
   if (name === "inspect_transaction") return "Looked up " + shortA(i.hash);
@@ -158,13 +160,14 @@ export async function runAgent({ client, rpc, fetchFn, request, onStep = () => {
     const calls = res.content.filter((b) => b.type === "tool_use");
     if (!calls.length || last) break;
     convo.push({ role: "assistant", content: res.content });
-    const results = [];
-    for (const c of calls.slice(0, 5)) {
+    const results = await Promise.all(calls.slice(0, 5).map(async (c) => {
       let content, is_error = false;
-      try { content = JSON.stringify(await runTool(c.name, c.input || {}, { rpc, fetchFn, account, userTexts, out })); onStep(stepLabel(c.name, c.input || {})); }
-      catch (e) { is_error = true; content = e.reverted === undefined ? String(e.message).slice(0, 200) : "The QMS network could not be read. Say so and do not guess."; }
-      results.push({ type: "tool_result", tool_use_id: c.id, content, ...(is_error ? { is_error } : {}) });
-    }
+      try {
+        content = JSON.stringify(await runTool(c.name, c.input || {}, { rpc, fetchFn, account, userTexts, out, onStep }));
+        const label = stepLabel(c.name, c.input || {}); if (label) onStep(label);
+      } catch (e) { is_error = true; content = e.reverted === undefined ? String(e.message).slice(0, 200) : "The QMS network could not be read. Say so and do not guess."; }
+      return { type: "tool_result", tool_use_id: c.id, content, ...(is_error ? { is_error } : {}) };
+    }));
     for (const c of calls.slice(5)) results.push({ type: "tool_result", tool_use_id: c.id, content: "Too many calls at once.", is_error: true });
     convo.push({ role: "user", content: results });
   }

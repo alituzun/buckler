@@ -23,6 +23,12 @@ export const SLIPPAGE_BPS = 100n; // 1%
 
 const ABI = parseAbi([
   "function owner() view returns (address)",
+  "function name() view returns (string)",
+  "function symbol() view returns (string)",
+  "function cap() view returns (uint256)",
+  "function DOMAIN_SEPARATOR() view returns (bytes32)",
+  "function nonces(address) view returns (uint256)",
+  "function mint(address,uint256)",
   "function feeToSetter() view returns (address)",
   "function getThreshold() view returns (uint256)",
   "function getOwners() view returns (address[])",
@@ -158,12 +164,21 @@ async function describeController(rpc, address, role) {
   return { role, address, type: "contract" };
 }
 
-export async function assess(rpc, address, { fetchFn = (...a) => fetch(...a), label } = {}) {
+// Token names are chosen by strangers: drop control and direction characters, and keep them short.
+export const tidyName = (s) => (typeof s === "string" ? s.replace(/[\p{C}\p{Z}]+/gu, " ").trim().slice(0, 40) : "");
+const PROBE = "0x000000000000000000000000000000000000b0c1"; // an address with no rights anywhere
+async function canCall(rpc, from, to, data) {
+  try { await rpc.call("eth_call", [{ from, to, data }, "latest"]); return true; } catch (e) { if (e.reverted) return false; throw e; }
+}
+
+export async function assess(rpc, address, { fetchFn = (...a) => fetch(...a), label, onProgress = () => {} } = {}) {
   address = getAddress(address);
   const out = { address, label: label || null, kind: "contract", findings: [], controllers: [], level: "ok" };
   const add = (id, level, params = {}) => out.findings.push({ id, level, ...params });
+  const source = readSource(fetchFn, address);
   try {
-    const code = await rpc.call("eth_getCode", [address, "latest"]);
+    const [code, head] = await Promise.all([rpc.call("eth_getCode", [address, "latest"]), rpc.call("eth_getBlockByNumber", ["latest", false])]);
+    out.block = Number(head.number); out.time = head.timestamp ? Number(head.timestamp) * 1000 : Date.now();
     if (code === "0x" || code.startsWith("0xef0100")) {
       out.kind = "wallet";
       const nonce = BigInt(await rpc.call("eth_getTransactionCount", [address, "latest"]));
@@ -172,22 +187,42 @@ export async function assess(rpc, address, { fetchFn = (...a) => fetch(...a), la
       out.level = worst(out.findings.map((f) => f.level));
       return out;
     }
-    const [adminW, implW] = await Promise.all([SLOT_ADMIN, SLOT_IMPL].map((s) => rpc.call("eth_getStorageAt", [address, s, "latest"])));
+    onProgress("found");
+    const [adminW, implW, owner, setter, name, symbol, domain, nonceOf] = await Promise.all([
+      rpc.call("eth_getStorageAt", [address, SLOT_ADMIN, "latest"]), rpc.call("eth_getStorageAt", [address, SLOT_IMPL, "latest"]),
+      rpc.read(address, "owner"), rpc.read(address, "feeToSetter"), rpc.read(address, "name"), rpc.read(address, "symbol"),
+      rpc.read(address, "DOMAIN_SEPARATOR"), rpc.read(address, "nonces", [PROBE]),
+    ]);
     const impl = word(implW), admin = word(adminW);
     let logic = code;
     if (impl !== ZERO) logic += await rpc.call("eth_getCode", [impl, "latest"]);
-    const [owner, setter] = await Promise.all([rpc.read(address, "owner"), rpc.read(address, "feeToSetter")]);
 
-    if (admin !== ZERO) out.controllers.push(await describeController(rpc, admin, "upgrade"));
-    if (owner !== undefined) out.controllers.push(await describeController(rpc, owner, "owner"));
-    if (setter !== undefined) out.controllers.push(await describeController(rpc, setter, "fee"));
+    const listed = Object.values(TOKENS).some((x) => x.address === address);
+    if (tidyName(name) && tidyName(symbol)) {
+      out.token = { name: tidyName(name), symbol: tidyName(symbol), listed };
+      const like = out.token.symbol.toUpperCase();
+      if (!listed && Object.hasOwn(TOKENS, like)) add("lookalike", "warn", { symbol: like });
+    }
+
+    const roleHolders = [admin !== ZERO && ["upgrade", admin], owner !== undefined && ["owner", owner], setter !== undefined && ["fee", setter]].filter(Boolean);
+    out.controllers.push(...(await Promise.all(roleHolders.map(([role, a]) => describeController(rpc, a, role)))));
+    onProgress("control");
+
     const canMint = logic.includes("40c10f19"), canPause = logic.includes("8456cb59"), roles = logic.includes("91d14854");
+    // Who can really mint is tested with calls that change nothing, not guessed from the code.
+    let mint = null;
+    if (canMint) {
+      const data = encode("mint", [PROBE, 1n]);
+      const [anyone, byOwner, cap] = await Promise.all([canCall(rpc, PROBE, address, data), owner && owner !== ZERO ? canCall(rpc, owner, address, data) : false, rpc.read(address, "cap")]);
+      mint = { who: anyone ? "anyone" : byOwner ? "owner" : owner === ZERO ? "none" : "unknown", capped: cap !== undefined };
+    }
 
     for (const c of out.controllers) {
-      const strong = c.role === "upgrade" || (c.role === "owner" && (canMint || canPause || impl !== ZERO));
+      const powers = c.role === "upgrade" ? ["upgrade"] : c.role === "owner" ? [canMint && mint.who !== "anyone" && "mint", canPause && "pause", impl !== ZERO && "upgrade"].filter(Boolean) : [];
+      const strong = powers.length > 0;
       if (c.type === "renounced") add("renounced", "ok", { role: c.role });
       else if (c.type === "wallet") {
-        add("singleKey", strong ? "high" : "warn", { role: c.role, address: c.address });
+        add("singleKey", strong ? "high" : "warn", { role: c.role, address: c.address, powers });
         if (c.exposed) add("controllerKeyExposed", "warn", { address: c.address });
       } else if (c.type === "multisig") {
         add("multisig", c.threshold > 1 ? "ok" : strong ? "high" : "warn", { role: c.role, m: c.threshold, n: c.owners });
@@ -195,26 +230,33 @@ export async function assess(rpc, address, { fetchFn = (...a) => fetch(...a), la
       } else add("contractController", "warn", { role: c.role, address: c.address });
     }
     if (impl !== ZERO) add("upgradeable", admin === ZERO && owner === undefined ? "warn" : "info");
-    if (canMint) add("canMint", owner === ZERO ? "info" : "warn");
+    if (mint) add("canMint", mint.who === "anyone" ? "high" : mint.who === "none" ? "info" : "warn", mint);
     if (canPause) add("canPause", owner === ZERO ? "info" : "warn");
     if (roles) add("roles", "warn");
+    if (domain !== undefined && nonceOf !== undefined) add("permit", "info");
     if (!out.controllers.length && !roles && impl === ZERO) add("noAdminFound", "ok");
   } catch { add("checkFailed", "unknown"); }
 
-  // Explorer data is a bonus. If it is down we say so instead of guessing.
-  try {
-    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 8000);
-    const res = await fetchFn(`${CHAIN.explorer}/api/v2/smart-contracts/${address}`, { signal: ctl.signal }).finally(() => clearTimeout(timer));
-    if (res.status === 404) add("notVerified", "warn");
-    else if (!res.ok) add("explorerDown", "info");
-    else {
-      const j = await res.json();
-      add(j.is_verified ? "verified" : "notVerified", j.is_verified ? "ok" : "warn");
-      if (j.is_verified && j.name) out.name = String(j.name).slice(0, 60);
-    }
-  } catch { add("explorerDown", "info"); }
+  // If the explorer is down, the check is incomplete. It is never reported as fine.
+  const src = await source;
+  if (!src) add("explorerDown", "unknown");
+  else if (!src.is_verified) add("notVerified", "warn");
+  else {
+    if (src.is_changed_bytecode) add("codeChanged", "warn");
+    if (src.is_fully_verified === true) add("verifiedFull", "ok"); else add("verifiedPartial", "info");
+    if (src.name) out.name = tidyName(src.name);
+  }
+  onProgress("source");
   out.level = worst(out.findings.map((f) => f.level));
   return out;
+}
+async function readSource(fetchFn, address) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const res = await fetchFn(`${CHAIN.explorer}/api/v2/smart-contracts/${address}`, { signal: ctl.signal });
+    if (res.status === 404) return { is_verified: false };
+    return res.ok ? await res.json() : null;
+  } catch { return null; } finally { clearTimeout(timer); }
 }
 
 /* ---------- Swaps and transfers ---------- */

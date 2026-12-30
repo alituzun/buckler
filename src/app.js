@@ -1,11 +1,11 @@
 import { formatUnits } from "viem";
 import { CHAIN, QWAP, TOKENS, makeRpc, directCommand, assess, quote, toUnits, swapTx, approveTx, sendTx, balances, prepare, worst } from "./core.js";
 import { validateAction } from "./agent.js";
-import { t } from "./copy.js";
+import { t, LINKS } from "./copy.js";
 
 const rpc = makeRpc();
 const $ = (id) => document.getElementById(id);
-const S = { provider: null, account: null, bal: null, plan: null, busy: false, planning: false, status: null, error: null, ack: false, history: [], seq: 0, faucet: null, thread: [], thinking: false };
+const S = { provider: null, account: null, bal: null, plan: null, busy: false, planning: false, status: null, error: null, ack: false, history: [], seq: 0, faucet: null, thread: [], thinking: false, steps: [], quiet: false, why: false, copied: null };
 const wallets = new Map();
 
 // All text goes through textContent, so names from the explorer cannot inject HTML.
@@ -45,13 +45,57 @@ function shield(levels, level, loading) {
 }
 
 const finding = (f) => h("li", { class: "f " + f.level }, h("span", { class: "tick", "aria-hidden": "true" }), h("span", {}, t.f[f.id](f)));
+const ORDER = { high: 0, unknown: 1, warn: 2, info: 3, ok: 4 };
+function copyButton(address) {
+  return h("button", { type: "button", class: "copy", "aria-label": `${t.copy} ${address}`, onclick: async () => {
+    try { await navigator.clipboard.writeText(address); } catch { return; }
+    S.copied = address; render(); setTimeout(() => { if (S.copied === address) { S.copied = null; render(); } }, 1600);
+  } }, S.copied === address ? t.copied : t.copy);
+}
 function reportBlock(r) {
-  const order = { high: 0, unknown: 1, warn: 2, info: 3, ok: 4 };
   const ctl = r.controllers.find((c) => c.type !== "renounced");
+  const title = r.token ? `${r.token.name} (${r.token.symbol})` : r.label || r.name || t.address;
+  const facts = [r.token && h("span", { class: r.token.listed ? "tag" : "tag odd" }, r.token.listed ? t.testToken : t.unlisted),
+    r.name && h("span", {}, `${t.contractName}: ${r.name}`),
+    ctl && h("span", {}, t.controller + " ", h("span", { class: "mono" }, link("address/" + ctl.address, short(ctl.address))))].filter(Boolean);
   return h("section", { class: "report" },
-    h("h3", {}, r.label || r.name || t.address, " ", h("span", { class: "mono" }, link("address/" + r.address, short(r.address)))),
-    ctl && h("p", { class: "ctl" }, t.controller + " ", h("span", { class: "mono" }, link("address/" + ctl.address, short(ctl.address)))),
-    h("ul", {}, [...r.findings].sort((a, b) => order[a.level] - order[b.level]).map(finding)));
+    h("h3", {}, title, " ", h("span", { class: "mono" }, link("address/" + r.address, short(r.address)))),
+    facts.length ? h("p", { class: "ctl" }, facts) : null,
+    h("ul", {}, [...r.findings].sort((x, y) => ORDER[x.level] - ORDER[y.level]).map(finding)));
+}
+function whyBlock(p) {
+  const seen = new Set();
+  const items = p.reports.flatMap((r) => r.findings).filter((f) => f.level === p.level && ORDER[f.level] < 3)
+    .map((f) => ({ level: f.level, text: t.w[f.id]?.(f) })).filter((x) => x.text && !seen.has(x.text) && seen.add(x.text));
+  return h("details", { class: "why", open: S.why ? "open" : null, ontoggle: (e) => { S.why = e.currentTarget.open; } }, h("summary", {}, t.why),
+    h("p", {}, t.whyIntro),
+    items.length ? h("h4", {}, t.whySet) : h("p", {}, t.whyNone),
+    items.length ? h("ul", {}, items.map((x) => h("li", { class: "f " + x.level }, h("span", { class: "tick", "aria-hidden": "true" }), h("span", {}, x.text)))) : null,
+    h("dl", {}, t.whyScale.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)))));
+}
+function stamp(p) {
+  const r = p.reports.find((x) => x.block); if (!r) return null;
+  const when = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" }).format(r.time);
+  return h("p", { class: "stamp" }, `${t.checkedAt} ${r.block.toLocaleString("en-US")}, ${when}. ${t.later}`);
+}
+function nextSteps() {
+  const p = S.plan; if (!p || p.done || S.planning || S.busy || S.thinking) return null;
+  const listed = p.type === "check" && Object.values(TOKENS).find((x) => x.address === p.address)?.symbol, chips = [];
+  if (listed) chips.push([listed === "USDC" ? t.next.cmpUsdt : t.next.cmpUsdc, t.next.cmpText]);
+  chips.push([p.type === "check" ? t.next.safer : t.next.why], [t.next.simple]);
+  const asked = new Set(S.thread.filter((m) => m.kind === "user").map((m) => m.text));
+  const left = chips.filter(([label, text]) => !asked.has(text || label));
+  return left.length ? h("div", { class: "next" }, left.map(([label, text]) => h("button", { type: "button", onclick: () => submit(text || label) }, label))) : null;
+}
+function example() {
+  return h("section", { class: "sample", "aria-label": t.exTitle }, h("p", { class: "muted" }, t.exTitle),
+    h("div", { class: "samplecard" }, h("p", { class: "strip" }, t.exLevel), h("div", { class: "body" }, h("h3", {}, t.exName),
+      h("ul", {}, t.exLines.map(([l, x]) => h("li", { class: "f " + l }, h("span", { class: "tick", "aria-hidden": "true" }), h("span", {}, x)))),
+      h("button", { type: "button", class: "text", disabled: S.planning || S.thinking, onclick: () => submit(TOKENS.USDC.address) }, t.exRun))));
+}
+function openPrivacy() {
+  const d = $("dlg"); d.className = "wide";
+  d.replaceChildren(h("h2", {}, t.privacyTitle), ...t.privacyText.map((x) => h("p", {}, x)), h("button", { type: "button", onclick: () => d.close() }, t.close)); d.showModal();
 }
 
 function render() {
@@ -68,6 +112,9 @@ function render() {
   $("bal").replaceChildren(S.account
     ? h("dl", {}, Object.keys(TOKENS).map((s) => h("div", {}, h("dt", {}, s), h("dd", {}, S.bal && S.bal[s] !== null ? fmt(S.bal[s], s, 4) : "–"))))
     : h("p", { class: "muted" }, t.noWallet));
+  $("sample").replaceChildren(example());
+  const ext = (url, text) => (/^(https:|mailto:)/.test(url) ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, text) : null);
+  $("links").replaceChildren(...[h("button", { type: "button", class: "text", onclick: openPrivacy }, t.links.privacy), ext(LINKS.github, t.links.github), ext(LINKS.contact, t.links.contact), LINKS.team ? h("span", {}, LINKS.team) : null].filter(Boolean));
   renderFaucet();
   $("hist").replaceChildren(S.history.length ? h("ul", {}, S.history.map((x) => h("li", {}, h("span", {}, x.text), h("span", { class: "muted" }, t.s[x.state] || t.e[x.state]), link("tx/" + x.hash, t.view)))) : h("p", { class: "muted" }, t.noActivity));
   $("notice").textContent = S.error ? t.e[S.error] : ""; $("notice").hidden = !S.error;
@@ -112,12 +159,14 @@ function renderPlan() {
     if (m.kind === "plan") return m.plan === p ? h("div", { class: "card", id: "plan" }) : h("p", { class: "old" }, `${t.replaced}: ${planTitle(m.plan)} (${t.level[m.plan.level]})`);
     return h("div", { class: "msg bot" }, m.steps?.length ? h("ul", { class: "steps" }, m.steps.map((x) => h("li", {}, x))) : null, m.text ? h("p", {}, m.text) : null, m.pending ? h("p", { class: "muted" }, t.thinking) : null);
   });
+  if (S.planning) nodes.push(h("div", { class: "msg bot" }, S.steps.length ? h("ul", { class: "steps" }, S.steps.map((x) => h("li", {}, x))) : null, h("p", { class: "muted" }, S.quiet ? t.building : t.checking)));
+  const more = nextSteps(); if (more) nodes.push(more);
   $("thread").replaceChildren(...nodes);
   const box = $("plan"); if (!box || !p) return;
   const row = (k, ...v) => h("div", {}, h("dt", {}, k), h("dd", {}, ...v));
-  const rows = p.type === "swap" ? [row(t.pay, `${fmt(p.amountIn, p.from)} ${p.from}`), row(t.get, `${fmt(p.q.out, p.to)} ${p.to}`), row(t.min, `${fmt(p.q.minOut, p.to)} ${p.to}`), row(t.impact, (p.q.impactBps < 1 ? "<0.01" : (p.q.impactBps / 100).toFixed(2)) + "%"), row(t.via, "QWAP")]
-    : p.type === "send" ? [row(t.amount, `${fmt(p.amountIn, p.token)} ${p.token}`), row(t.to, h("span", { class: "mono wrap" }, p.toAddr))]
-    : [row(t.address, h("span", { class: "mono wrap" }, p.address))];
+  const rows = p.type === "swap" ? [row(t.pay, `${fmt(p.amountIn, p.from)} ${p.from}`), row(t.get, `${fmt(p.q.out, p.to)} ${p.to}`), row(t.min, `${fmt(p.q.minOut, p.to)} ${p.to}`), row(t.impact, (p.q.impactBps < 1 ? "<0.01" : (p.q.impactBps / 100).toFixed(2)) + "%"), row(t.via, "QWAP Router ", h("span", { class: "mono" }, link("address/" + QWAP.router, short(QWAP.router)))), row(t.approval, p.from === "QMS" ? t.approvalNone : `${fmt(p.amountIn, p.from)} ${p.from}, ${t.approvalExact}`), row(t.network, t.networkName)]
+    : p.type === "send" ? [row(t.amount, `${fmt(p.amountIn, p.token)} ${p.token}`), row(t.to, h("span", { class: "mono wrap" }, p.toAddr), " ", copyButton(p.toAddr)), row(t.network, t.networkName)]
+    : [row(t.address, h("span", { class: "mono wrap" }, p.address), " ", copyButton(p.address))];
   const spend = p.type === "swap" ? p.from : p.token;
   const lacking = S.account && S.bal && p.type !== "check" && S.bal[spend] !== null && (S.bal[spend] < p.amountIn || (spend === "QMS" && S.bal.QMS === p.amountIn));
   const needAck = p.level === "high" || p.level === "unknown";
@@ -130,19 +179,20 @@ function renderPlan() {
   }
   box.replaceChildren(
     h("div", { class: "verdict " + p.level }, h("h2", {}, t.level[p.level]), h("p", {}, t.levelSub[p.level === "info" ? "ok" : p.level])),
-    h("h3", { class: "kind" }, t[p.type]), h("dl", { class: "facts" }, rows), ...p.reports.map(reportBlock),
+    h("h3", { class: "kind" }, t[p.type]), h("dl", { class: "facts" }, rows), ...p.reports.map(reportBlock), whyBlock(p), ...[stamp(p)].filter(Boolean),
     ...(action ? [action] : []),
     ...(S.status ? [h("p", { class: "status", role: "status" }, t.s[S.status], S.hash ? " " : "", S.hash ? link("tx/" + S.hash, t.view) : "")] : []));
 }
 
 /* ---------- Planning ---------- */
 async function build(cmd) {
-  if (cmd.type === "check") { const r = await assess(rpc, cmd.address); return { ...cmd, reports: [r], level: r.level }; }
+  const onProgress = (s) => { const x = t.prog[s]; if (S.planning && !S.quiet && !S.steps.includes(x)) { S.steps.push(x); render(); } };
+  if (cmd.type === "check") { const r = await assess(rpc, cmd.address, { onProgress }); return { ...cmd, reports: [r], level: r.level }; }
   const symbol = cmd.type === "swap" ? cmd.from : cmd.token, amountIn = toUnits(cmd.amount, symbol);
   if (!amountIn) throw { key: "units" };
-  const tokenReport = (s) => assess(rpc, TOKENS[s].address, { label: "Test " + s });
+  const tokenReport = (s) => assess(rpc, TOKENS[s].address, { label: "Test " + s, onProgress });
   if (cmd.type === "swap") {
-    const q = await quote(rpc, cmd.from, cmd.to, amountIn); if (!q) throw { key: "noQuote" };
+    const q = await quote(rpc, cmd.from, cmd.to, amountIn); if (!q) throw { key: "noQuote" }; onProgress("price");
     const reports = await Promise.all([...[cmd.to, cmd.from].filter((s) => s !== "QMS").map(tokenReport), assess(rpc, QWAP.router, { label: "QWAP Router" })]);
     if (q.impactBps >= 300) reports[0].findings.unshift({ id: "highImpact", level: q.impactBps >= 1500 ? "high" : "warn", pct: (q.impactBps / 100).toFixed(1) });
     return { ...cmd, amountIn, q, reports, level: worst(reports.flatMap((r) => r.findings.map((f) => f.level))) };
@@ -160,8 +210,8 @@ async function build(cmd) {
   return { type: "send", token: cmd.token, toAddr: cmd.to, amount: cmd.amount, cmd, amountIn, reports, level: worst(reports.flatMap((r) => r.findings.map((f) => f.level))) };
 }
 const toEnd = () => requestAnimationFrame(() => $("end").scrollIntoView({ block: "end", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
-async function planFor(cmd, note = null) {
-  const seq = ++S.seq; S.planning = true; S.error = null; S.plan = null; S.status = null; S.hash = null; S.ack = false; render();
+async function planFor(cmd, note = null, quiet = false) {
+  const seq = ++S.seq; S.steps = []; S.quiet = quiet; S.why = false; S.planning = true; S.error = null; S.plan = null; S.status = null; S.hash = null; S.ack = false; render();
   try { const plan = await build(cmd); if (seq !== S.seq) return; plan.cmd = cmd; plan.at = Date.now(); S.plan = plan; S.error = note; S.thread.push({ kind: "plan", plan }); }
   catch (e) { if (seq === S.seq) S.error = e.key || "network"; }
   if (seq === S.seq) { S.planning = false; render(); toEnd(); }
@@ -190,15 +240,19 @@ async function ask() {
   if (seq !== S.seq) return;
   bot.pending = false; S.thinking = false;
   if (error) { if (!bot.steps.length) S.thread.splice(S.thread.indexOf(bot), 1); S.error = error; render(); return toEnd(); }
-  bot.text = String(result.text || "").replace(/\*\*/g, "").slice(0, 3000);
+  // The card comes first and the agent's short comment goes under it.
+  const text = String(result.text || "").replace(/\*\*/g, "").slice(0, 3000), act = result.action;
+  if (act) {
+    // Never trust the reply: check the proposal again here, then rebuild it from live chain data.
+    let cmd = null;
+    try {
+      const typed = S.thread.filter((m) => m.kind === "user").map((m) => m.text);
+      cmd = act.type === "check" ? directCommand(String(act.address)) : validateAction(act.type === "swap" ? { action: "swap", amount: act.amount, from: act.from, to_token: act.to } : { action: "send", amount: act.amount, from: act.token, recipient: act.to }, typed);
+    } catch { S.error = "agentDown"; }
+    if (cmd) await planFor(cmd, null, true);
+    if (text) S.thread.push({ kind: "bot", text });
+  } else bot.text = text;
   render(); toEnd();
-  // Never trust the reply: check the proposal again here, then rebuild it from live chain data.
-  const a = result.action; if (!a) return;
-  try {
-    const typed = S.thread.filter((m) => m.kind === "user").map((m) => m.text);
-    const cmd = a.type === "check" ? directCommand(String(a.address)) : validateAction(a.type === "swap" ? { action: "swap", amount: a.amount, from: a.from, to_token: a.to } : { action: "send", amount: a.amount, from: a.token, recipient: a.to }, typed);
-    if (cmd) await planFor(cmd);
-  } catch { S.error = "agentDown"; render(); }
 }
 async function submit(value) {
   if (S.busy || S.planning || S.thinking) return;
@@ -208,7 +262,6 @@ async function submit(value) {
   const direct = directCommand(text);
   if (!direct) return ask();
   await planFor(direct);
-  if (S.plan) { S.thread.splice(S.thread.length - 1, 0, { kind: "bot", text: direct.type === "check" ? t.preparedCheck : t.prepared }); render(); toEnd(); }
 }
 
 /* ---------- Wallet ---------- */
@@ -219,7 +272,7 @@ async function connect() {
   if (S.account) { S.account = null; S.bal = null; S.provider = null; S.faucet = null; return render(); }
   const list = [...wallets.values()]; if (!list.length && window.ethereum) list.push({ name: "Wallet", provider: window.ethereum });
   if (list.length === 1) return useWallet(list[0].provider);
-  const d = $("dlg");
+  const d = $("dlg"); d.className = "";
   d.replaceChildren(h("h2", {}, t.choose), ...(list.length ? list.map((w) => h("button", { type: "button", onclick: () => { d.close(); useWallet(w.provider); } }, String(w.name).slice(0, 40))) : [h("p", {}, t.installWallet)]), h("button", { type: "button", class: "quiet", onclick: () => d.close() }, t.close));
   d.showModal();
 }

@@ -26,6 +26,19 @@ If the network cannot be read, the result is "Check incomplete", never "No risk 
 - Every transaction still needs a dry run and a signature in the person's own wallet.
 - Requests are limited per visitor, and model spending has a daily and a monthly cap.
 
+## How the risk level is set
+
+The most serious finding decides the result. The app shows the rule under "Why this rating?".
+
+| Result | When |
+| --- | --- |
+| High risk | One wallet can mint, pause or replace the code, anyone can mint, or a swap moves the price by 15% or more |
+| Check incomplete | The network or QMSScan did not answer |
+| Be careful | For example a visible controller key, unverified code, a copied token symbol, or an active mint or pause power |
+| No risk found | None of the rules matched |
+
+Who can mint is tested with read-only calls. A partial source match is shown as partial, never as full. Verified source means the code can be read, not that it is safe.
+
 ## Limits
 
 - The model can be wrong. This is not an audit.
@@ -47,5 +60,7 @@ The site is one file, `dist/index.html`. The agent is a Netlify Function in `net
 
 1. Alerts when a contract's controller changes
 2. Check summaries recorded on QMS
+
+Built by Ferhat_N and Melkor. Contact: [@Salimalitiko7](https://x.com/Salimalitiko7). Live at https://buckler-qms.netlify.app
 
 QMS Testnet: chain ID 19480. Buckler is independent and not an official QMS product.

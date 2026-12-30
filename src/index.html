@@ -2,8 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Buckler</title>
-<meta name="description" content="Check who controls a contract before you sign. Built for QMS Testnet.">
+<title>Buckler · Ask before you sign.</title>
+<meta name="description" content="An AI agent for QMS that shows who controls a contract, explains the risk and prepares your transaction. Only your wallet can sign.">
+<link rel="canonical" href="https://buckler-qms.netlify.app/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Buckler"><meta property="og:url" content="https://buckler-qms.netlify.app/">
+<meta property="og:title" content="Buckler: ask before you sign"><meta property="og:description" content="An AI agent for QMS that shows who controls a contract, explains the risk and prepares your transaction. Only your wallet can sign.">
+<meta property="og:image" content="https://buckler-qms.netlify.app/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A round shield made of red, amber and green rings beside the words Ask before you sign">
+<meta name="twitter:card" content="summary_large_image">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'self' https://rpc.testnet.qms.finance https://testnet.qmsscan.io; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2318243d'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23d9921a' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23b8283f'/%3E%3C/svg%3E">
 <style>
@@ -34,20 +39,24 @@ h1{font-size:clamp(2.3rem,5.6vw,3.9rem);line-height:1.02;letter-spacing:-.04em;f
 .msg{max-width:88%;white-space:pre-wrap}.msg p{margin:0}.msg.user{align-self:flex-end;background:var(--ink);color:#fff;padding:10px 16px;border-radius:14px 14px 4px 14px}.msg.bot{align-self:flex-start;font-size:1.05rem}
 .steps{display:flex;flex-wrap:wrap;gap:2px 16px;margin:0 0 6px;color:var(--mute);font-size:.875rem}.steps li::before{content:"";display:inline-block;width:8px;height:8px;border:2px solid var(--ok);border-radius:50%;margin-right:7px}.old{margin:0;color:var(--mute);font-size:.9rem}
 .dock{position:sticky;bottom:0;background:var(--paper);padding:16px 0 12px;margin-top:8px;z-index:1}.dock .notice{margin:0 0 12px}.fine{margin:8px 0 0;color:var(--mute);font-size:.85rem}.fine button{border:0;background:none;padding:6px 4px;text-decoration:underline;font-weight:600;color:var(--ink)}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}aside{position:sticky;top:16px}#dial{width:190px;margin:0 0 28px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}aside{position:sticky;top:16px}#dial{width:190px;margin:0 0 14px}#legend{font-size:.85rem;margin:0 0 28px}
 #plan{background:var(--card);border-radius:14px;overflow:hidden}
 #plan>*{margin-left:28px;margin-right:28px}#plan .verdict{margin:0;padding:22px 28px;color:#fff;background:var(--ok)}.verdict h2{margin:0;font-size:1.6rem;letter-spacing:-.02em;line-height:1.15}.verdict p{margin:4px 0 0}
 #plan .verdict.high{background:var(--high)}#plan .verdict.warn{background:var(--warn);color:#241700}#plan .verdict.unknown{background:var(--mute)}
 h3{font-size:1.05rem;margin:24px 0 6px;letter-spacing:-.01em}.mono{font:.875rem ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.wrap{overflow-wrap:anywhere}
 dl{margin:0}dl div{display:flex;justify-content:space-between;gap:20px;padding:7px 0;border-bottom:1px solid var(--line)}dt{color:var(--mute);flex:none}dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;min-width:0}dl div:last-child{border:0}
-.ctl{margin:0 0 6px;color:var(--mute)}ul{list-style:none;margin:0;padding:0}.f{display:flex;gap:12px;padding:5px 0}.tick{flex:none;width:12px;height:12px;border-radius:50%;margin-top:6px;border:3px solid var(--quiet)}
+.ctl{margin:0 0 6px;color:var(--mute);display:flex;flex-wrap:wrap;gap:2px 18px}.tag{color:var(--ink);font-weight:650}.tag.odd{color:var(--warn-t)}
+.copy,.text{border:0;background:none;padding:4px 2px;font-weight:650;text-decoration:underline;text-underline-offset:.2em}.copy{font-size:.875rem;margin-left:6px;min-height:32px}
+.why{margin-top:20px;border-top:1px solid var(--line);padding-top:4px}.why summary{cursor:pointer;font-weight:650;padding:10px 0}.why p{margin:0 0 8px}.why h4{margin:10px 0 2px;font-size:1rem}.why .f.high{font-weight:400;color:var(--ink)}.why dl{margin-top:10px}.why dd{font-weight:400;text-align:left;flex:1}.why dt{width:9.5em;font-weight:650;color:var(--ink)}
+.stamp{color:var(--mute);font-size:.9rem;margin-top:12px;margin-bottom:0}.next{display:flex;flex-wrap:wrap;gap:8px}.next button{border:1.5px solid var(--line);border-radius:8px;background:none;min-height:44px;padding:0 14px;font-weight:600}.next button:hover{border-color:var(--ink);background:var(--card)}
+.sample{max-width:460px}.sample>p{margin-bottom:8px}.samplecard{background:var(--card);border-radius:12px;overflow:hidden}.strip{margin:0;background:var(--high);color:#fff;font-weight:700;padding:8px 18px}.samplecard .body{padding:12px 18px 10px}.samplecard h3{margin:0 0 4px}.samplecard .text{min-height:44px}ul{list-style:none;margin:0;padding:0}.f{display:flex;gap:12px;padding:5px 0}.tick{flex:none;width:12px;height:12px;border-radius:50%;margin-top:6px;border:3px solid var(--quiet)}
 .f.ok .tick{border-color:var(--ok)}.f.warn .tick{border-color:var(--warn);background:var(--warn)}.f.high{font-weight:650;color:var(--high)}.f.high .tick{border-color:var(--high);background:var(--high);border-radius:2px}
 .act{margin-top:24px}.primary{width:100%}.ack{display:flex;gap:12px;align-items:flex-start;padding:10px 0 14px}.ack input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--high);flex:none}
 .status{padding-top:16px;margin-top:0;margin-bottom:0;font-weight:600}#plan::after{content:"";display:block;height:28px}
 aside h2{font-size:1.05rem;margin:0 0 6px}aside section+section{margin-top:32px}.muted{color:var(--mute);margin:0}aside li{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}.fa{display:inline-block;padding:10px 0}
-.second{width:100%;min-height:44px;margin-top:12px;padding:0 16px;border:1.5px solid var(--ink);border-radius:8px;background:none;font-weight:600}.second:hover{background:var(--ink);color:var(--card)}.fnote{margin:12px 0 0;font-weight:600}.fnote.arrived{color:var(--ok)}.solo{grid-column:1/-1}footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--mute);font-size:.9rem}
+.second{width:100%;min-height:44px;margin-top:12px;padding:0 16px;border:1.5px solid var(--ink);border-radius:8px;background:none;font-weight:600}.second:hover{background:var(--ink);color:var(--card)}.fnote{margin:12px 0 0;font-weight:600}.fnote.arrived{color:var(--ok)}.solo{grid-column:1/-1}#links{display:flex;flex-wrap:wrap;gap:0 20px;align-items:center}#links a{padding:10px 0}#links .text{min-height:44px}footer p{margin:0 0 4px}dialog.wide{width:min(560px,calc(100vw - 32px))}footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--mute);font-size:.9rem}
 dialog{border:0;border-radius:14px;padding:24px;width:min(360px,calc(100vw - 32px));background:var(--card);color:var(--ink)}dialog::backdrop{background:#18243d99}dialog h2{margin:0 0 12px}dialog button{display:block;width:100%;min-height:48px;margin-top:8px;border:1.5px solid var(--ink);border-radius:8px;background:none;font-weight:600}dialog .quiet{border-color:transparent}
-@media(max-width:820px){.wrap-page{padding:0 16px}.main{grid-template-columns:minmax(0,1fr);gap:32px}.chat{min-height:0;padding-top:0}aside{position:static}#dial{display:none}.brand span{display:none}#plan>*{margin-left:18px;margin-right:18px}#plan .verdict{padding:18px}}
+@media(max-width:820px){.wrap-page{padding:0 16px}.main{grid-template-columns:minmax(0,1fr);gap:32px}.chat{min-height:0;padding-top:0}aside{position:static}#dial,#legend{display:none}.why dl div{display:block}.brand span{display:none}#plan>*{margin-left:18px;margin-right:18px}#plan .verdict{padding:18px}}
 @media(prefers-reduced-motion:reduce){.shield.loading circle[fill=none]{animation:none;opacity:.55}.shield circle{transition:none}}
 </style>
 </head>
@@ -55,11 +64,11 @@ dialog{border:0;border-radius:14px;padding:24px;width:min(360px,calc(100vw - 32p
 <header><div class="brand">Buckler<span data-t="testnet"></span></div><button id="connect" type="button"></button></header>
 <main>
 <div class="main"><section class="chat">
-<div id="hero"><h1 data-t="title"></h1><p class="lead" data-t="lead"></p><div id="examples"></div></div>
+<div id="hero"><h1 data-t="title"></h1><p class="lead" data-t="lead"></p><div id="examples"></div><div id="sample"></div></div>
 <div id="thread" role="log" aria-live="polite"></div>
 <div class="dock"><p id="notice" class="notice" role="alert" hidden></p>
 <form id="form"><label class="sr" for="cmd" data-t="label"></label><div class="bar"><textarea id="cmd" rows="1" autocomplete="off" maxlength="800"></textarea><button id="go" type="submit"></button></div></form>
 <p class="fine"><span data-t="privacy"></span> <button id="new" type="button" data-t="newChat" hidden></button></p></div><div id="end"></div></section>
-<aside><div id="dial"></div><section><h2 data-t="balances"></h2><div id="bal"></div></section><section><h2 data-t="faucet"></h2><div id="faucet"></div></section><section><h2 data-t="activity"></h2><div id="hist"></div></section></aside></div>
-</main><footer data-t="foot"></footer></div><dialog id="dlg"></dialog>
+<aside><div id="dial"></div><p id="legend" class="muted" data-t="legend"></p><section><h2 data-t="balances"></h2><div id="bal"></div></section><section><h2 data-t="faucet"></h2><div id="faucet"></div></section><section><h2 data-t="activity"></h2><div id="hist"></div></section></aside></div>
+</main><footer><p data-t="foot"></p><nav id="links"></nav></footer></div><dialog id="dlg"></dialog>
 <script type="module">/*APP*/</script></body></html>
